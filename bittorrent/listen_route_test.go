@@ -39,3 +39,26 @@ func TestRestrictedListenIPs(t *testing.T) {
 		})
 	}
 }
+
+func TestRestrictedRouteRefresh(t *testing.T) {
+	// Freshly parse the same inputs on each tick, as interfaceSettings does.
+	for _, route := range []string{"192.168.10.5", "10.8.0.3", "192.168.10.5"} {
+		ips := []net.IP{net.IPv4zero, net.IPv6zero}
+		if !restrictedListenIPs("android", ips, syscall.EACCES, func() net.IP { return net.ParseIP(route) }) {
+			t.Fatal("route not applied")
+		}
+		got := listenAddrs(ips, map[string][]int{route: {40001, 40001}}, 6891)
+		if len(got) != 2 || got[0] != route+":40001" || got[1] != "[::]:6891" {
+			t.Fatalf("address or mapping lost: %v", got)
+		}
+	}
+}
+
+func TestUnusableSourceAddresses(t *testing.T) {
+	for _, addr := range []string{"::1", "fd00::7", "169.254.1.1", "0.0.0.0", "224.0.0.1", "255.255.255.255"} {
+		ips := []net.IP{net.IPv4zero}
+		if restrictedListenIPs("android", ips, syscall.EPERM, func() net.IP { return net.ParseIP(addr) }) || !ips[0].Equal(net.IPv4zero) {
+			t.Fatalf("accepted %s", addr)
+		}
+	}
+}

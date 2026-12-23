@@ -2251,28 +2251,6 @@ func (s *Service) interfaceSettings(natPMP, scanAll bool) ([]string, []string, e
 	return listenAddrs(listenIPs, mapped, s.listenPort), outgoing, nil
 }
 
-// listenAddrs makes listen_interfaces entries: each listen IP with its NAT-PMP mapped ports, or with the fallback port.
-// A wildcard IP listens on all of them, so with one there the other IPs are left out (some routers fail with both).
-func listenAddrs(listenIPs []net.IP, mapped map[string][]int, fallback int) []string {
-	if slices.ContainsFunc(listenIPs, net.IP.IsUnspecified) {
-		listenIPs = slices.DeleteFunc(slices.Clone(listenIPs), func(i net.IP) bool { return !i.IsUnspecified() })
-	}
-
-	ret := []string{}
-	for _, listenIP := range listenIPs {
-		ports := mapped[listenIP.String()]
-		if len(ports) == 0 {
-			ports = []int{fallback}
-		}
-		for _, port := range ports {
-			ret = append(ret, net.JoinHostPort(listenIP.String(), strconv.Itoa(port)))
-		}
-	}
-
-	slices.Sort(ret)
-	return slices.Compact(ret)
-}
-
 func setInterfaceSettings(settings lt.SettingsPack, listenInterfaces, outgoingInterfaces []string) {
 	settings.SetStr("listen_interfaces", strings.Join(listenInterfaces, ","))
 	settings.SetStr("outgoing_interfaces", strings.Join(outgoingInterfaces, ","))
