@@ -17,12 +17,27 @@ keytool -genkeypair -keystore test.jks -alias test -storepass android -keypass a
 apksigner sign --ks test.jks --ks-pass pass:android --out test.apk aligned.apk
 image="system-images;android-${API};default;x86_64"
 sdkmanager "$image" 'emulator' >/dev/null
-printf 'no\n' | avdmanager create avd -f -n session -k "$image"
-# Limit the device group change to the disposable hosted VM's emulator process.
+export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+printf 'no\n' | avdmanager create avd -f -n session -k "$image" -p "$ANDROID_AVD_HOME/session.avd" -d pixel_4
+avdmanager list avd
+if ! test -s "$ANDROID_AVD_HOME/session.ini"; then
+  test -s "$ANDROID_AVD_HOME/session.avd/config.ini"
+  printf 'avd.ini.encoding=UTF-8\npath=%s/session.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API" > "$ANDROID_AVD_HOME/session.ini"
+fi
+emulator -list-avds | grep -Fx session
+# This runner is a disposable hosted VM.
 sudo chown "$USER" /dev/kvm
-emulator -avd session -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > emulator.log 2>&1 &
-trap 'adb emu kill || true; tail -15 emulator.log' EXIT
-timeout 200 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+emulator -avd session -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 2048 > emulator.log 2>&1 &
+emu=$!
+trap 'adb emu kill || true; tail -25 emulator.log' EXIT
+for i in {1..70}; do
+  kill -0 "$emu" || exit 1
+  if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+  sleep 3
+done
+adb shell getprop sys.boot_completed | grep -q 1
 adb install -r test.apk
 adb shell am start -W -n org.elementum.probe/.Probe
 for i in {1..40}; do
