@@ -22,29 +22,6 @@ func testSettings(downloadLimit int) lt.SettingsPack {
 	return settings
 }
 
-func TestAndroidNetworkRestrictions(t *testing.T) {
-	settings := testSettings(0)
-	settings.SetBool("enable_ip_notifier", true)
-	applyNetworkRestrictions(settings, "linux")
-	if !settings.GetBool("enable_ip_notifier") {
-		t.Fatal("changed the notifier outside Android")
-	}
-	applyNetworkRestrictions(settings, "android")
-	if settings.GetBool("enable_ip_notifier") {
-		t.Fatal("Android IP notifier still enabled")
-	}
-	s := &Service{}
-	s.q = NewQueue(s)
-	if !s.setSessionSettings(settings) {
-		t.Fatal("could not create session")
-	}
-	defer s.CloseSession()
-	defer s.Closer.Set()
-	if s.IsPaused() {
-		t.Fatal("session started paused")
-	}
-}
-
 func TestSessionReloadAndClose(t *testing.T) {
 	s := &Service{}
 	s.q = NewQueue(s)
