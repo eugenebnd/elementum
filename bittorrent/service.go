@@ -246,6 +246,15 @@ func (s *Service) withSession(f func(session lt.SessionHandle)) (ok bool) {
 	return true
 }
 
+// Android 11+ denies the NETLINK_ROUTE bind made by libtorrent 1.2's
+// IP notifier. It pauses the whole session before opening any sockets.
+// Disable it before NewSession and keep custom settings from re-enabling it.
+func applyNetworkRestrictions(settings lt.SettingsPack, goos string) {
+	if goos == "android" {
+		settings.SetBool("enable_ip_notifier", false)
+	}
+}
+
 // applySettings changes shared settings pack with f and applies it to the session
 func (s *Service) applySettings(f func(settings lt.SettingsPack)) {
 	s.muSettings.Lock()
@@ -256,6 +265,7 @@ func (s *Service) applySettings(f func(settings lt.SettingsPack)) {
 	}
 
 	f(s.PackSettings)
+	applyNetworkRestrictions(s.PackSettings, runtime.GOOS)
 	s.withSession(func(session lt.SessionHandle) {
 		session.ApplySettings(s.PackSettings)
 	})
@@ -648,6 +658,7 @@ func (s *Service) setSessionSettings(settings lt.SettingsPack) bool {
 	if old := s.PackSettings; old != nil {
 		defer lt.DeleteSettingsPack(old)
 	}
+	applyNetworkRestrictions(settings, runtime.GOOS)
 	s.PackSettings = settings
 
 	if s.SessionGlobal != nil {
@@ -2216,7 +2227,11 @@ func (s *Service) interfaceSettings(natPMP, scanAll bool) ([]string, []string, e
 	}
 
 	// Local IPs to map ports for, with the listen IP each belongs to
-	localIPs := localListenIPs(listenIPs)
+	localIPs, lookupErr := localListenIPs(listenIPs)
+	// Re-evaluate the route on each networkRefresh, retaining the port.
+	if restrictedListenIPs(runtime.GOOS, listenIPs, lookupErr, routeIPv4) {
+		localIPs, _ = localListenIPs(listenIPs)
+	}
 	if natPMP && s.config.ListenAutoDetectPort && !s.config.DisableNATPMP {
 		s.mapPorts(localIPs, scanAll)
 	}
@@ -2422,20 +2437,23 @@ func tryNatPort(nat *natpmp.Client, port int) (int, error) {
 
 // localListenIPs gives the local IPs to map ports for, with the listen IP each belongs to:
 // a wildcard listen IP stands for all local VPN/LAN IPs
-func localListenIPs(listenIPs []net.IP) map[string]net.IP {
+func localListenIPs(listenIPs []net.IP) (map[string]net.IP, error) {
+	var lookupErr error
 	ret := map[string]net.IP{}
 	for _, listenIP := range listenIPs {
 		localIPs := []net.IP{listenIP}
 		if listenIP.Equal(net.IPv4zero) {
 			if ips, err := ip.VPNIPs(); err == nil && len(ips) > 0 {
 				localIPs = ips
+			} else {
+				lookupErr = err
 			}
 		}
 		for _, localIP := range localIPs {
 			ret[localIP.String()] = listenIP
 		}
 	}
-	return ret
+	return ret, lookupErr
 }
 
 func parseInterfaces(input string) ([]net.IP, error) {
