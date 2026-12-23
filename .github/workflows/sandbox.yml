@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   binaries:
+    if: ${{ !startsWith(github.event.head_commit.message, 'probe-only:') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -45,11 +46,15 @@ jobs:
           retention-days: 2
   app:
     needs: binaries
+    if: always() && (needs.binaries.result == 'success' || needs.binaries.result == 'skipped')
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         api: [30, 34]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
@@ -59,9 +64,11 @@ jobs:
         with:
           name: probes
           path: scripts/android-probe/lib
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.binaries.result == 'skipped' && '51446873328' || github.run_id }}
       - name: Run as an ordinary Android app, not adb shell
         env:
           API: ${{ matrix.api }}
         run: |
-          sdkmanager 'build-tools;35.0.0' 'platforms;android-35' >/dev/null
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           bash scripts/android-probe/run.sh

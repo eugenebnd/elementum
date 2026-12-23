@@ -5,6 +5,8 @@ sdk=$ANDROID_HOME
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$sdk/build-tools/35.0.0:$PATH"
 jar=$sdk/platforms/android-35/android.jar
 mkdir -p classes dex
+test -f lib/x86_64/libcandidate.so
+test -f lib/x86_64/libstock.so
 javac -source 8 -target 8 -classpath "$jar" -d classes Probe.java
 d8 --min-api 24 --lib "$jar" --output dex classes/org/elementum/probe/*.class
 aapt package -f -M AndroidManifest.xml -I "$jar" -F stub.apk
@@ -17,7 +19,7 @@ image="system-images;android-${API};default;x86_64"
 sdkmanager "$image" 'emulator' >/dev/null
 printf 'no\n' | avdmanager create avd -f -n session -k "$image"
 # Limit the device group change to the disposable hosted VM's emulator process.
-sudo setfacl -m "u:$USER:rw" /dev/kvm
+sudo chown "$USER" /dev/kvm
 emulator -avd session -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > emulator.log 2>&1 &
 trap 'adb emu kill || true; tail -15 emulator.log' EXIT
 timeout 200 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
