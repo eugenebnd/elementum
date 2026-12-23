@@ -11,7 +11,7 @@ public class Probe extends Activity {
     private int run(String name) throws Exception {
         String dir = getApplicationInfo().nativeLibraryDir;
         ProcessBuilder b = new ProcessBuilder(dir + "/lib" + name + ".so",
-            "-test.run=^TestAppListener$", "-test.v", "-test.timeout=30s");
+            "-test.run=^Test(AppListener|SessionListens|InterfaceSettingsKeepPort)$", "-test.v", "-test.timeout=30s");
         b.directory(getCacheDir());
         b.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
         b.environment().put("HOME", getFilesDir().getAbsolutePath());

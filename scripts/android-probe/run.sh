@@ -55,5 +55,8 @@ done
 cat result.log
 grep -q 'candidate: .*LISTENER_OK pass=2' result.log
 grep -q 'RESULT stock=1 candidate=0' result.log
+grep -q 'candidate: --- PASS: TestSessionListens' result.log
+grep -q 'stock: --- FAIL: TestSessionListens' result.log
+grep -q 'candidate: --- PASS: TestInterfaceSettingsKeepPort' result.log
 
 if [[ $API == 30 ]]; then grep -Eq 'stock: .*(SESSION_PAUSED|NO_LISTENER)' result.log; fi
