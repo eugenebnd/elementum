@@ -1,0 +1,67 @@
+name: Android app listener A-B
+on:
+  push:
+    branches: [ci/android-sandbox]
+permissions:
+  contents: read
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build identical test on the upstream and fork engines
+        run: |
+          ADDON_REF=v0.1.121 BURST_REF=v0.0.104 ./scripts/bundle.sh
+          out=scripts/android-probe/lib/x86_64
+          mkdir -p "$out" "$(go env GOCACHE)"
+          for kind in candidate stock; do
+            if [[ $kind == stock ]]; then
+              git restore --source=0c1480b020140655507a61be750caff81bb49108 --worktree -- bittorrent
+            fi
+            cp scripts/android-probe/probe.go.txt bittorrent/app_listener_test.go
+            docker run --rm -u "$(id -u):$(id -g)" -e GOWORK=off -e GOPATH=/go -e GOCACHE=/go-cache \
+              -v "$(go env GOPATH):/go" -v "$(go env GOCACHE):/go-cache" \
+              -v "$PWD:/go/src/github.com/elgatito/elementum" -w /go/src/github.com/elgatito/elementum \
+              elementumorg/libtorrent-go:android-x64 bash -ec '
+                export CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC=$CROSS_ROOT/bin/$CROSS_TRIPLE-clang CXX=$CROSS_ROOT/bin/$CROSS_TRIPLE-clang++
+                export CFLAGS="-std=c++14"
+                go test -c -tags binary,go_json -ldflags="-s -w" -o "$1/lib$2.so" ./bittorrent
+                cp "$CROSS_ROOT/sysroot/usr/lib/$CROSS_TRIPLE/libc++_shared.so" "$1/"
+              ' build "$out" "$kind"
+            readelf -h "$out/lib$kind.so" | grep 'Machine:'
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          path: scripts/android-probe/lib
+          name: probes
+          retention-days: 2
+  app:
+    needs: binaries
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: probes
+          path: scripts/android-probe/lib
+      - name: Run as an ordinary Android app, not adb shell
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          sdkmanager 'build-tools;35.0.0' 'platforms;android-35' >/dev/null
+          bash scripts/android-probe/run.sh
