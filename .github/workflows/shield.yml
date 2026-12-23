@@ -1,17 +1,42 @@
-name: Android session regression
+name: Elementum release matrix
 on:
   push:
     branches: [ci/android-session-startup]
 permissions:
   contents: read
 jobs:
-  check:
+  routes:
     strategy:
       fail-fast: false
       matrix:
-        target: [linux-x64, android-arm64]
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - shell: bash
+        run: |
+          go version
+          go test -v -count=3 -shuffle=on bittorrent/listen_{route,families}{,_test}.go
+  build:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        target: [android-arm64, android-x64, android-arm, android-x86,
+          linux-x64, linux-x86, linux-arm64, linux-armv6, linux-armv7, linux-armv7_softfp,
+          windows-x64, windows-x86, darwin-arm64, darwin-x64, client]
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      TARGET: ${{ matrix.target }}
+      GIT_VERSION: v0.1.121-shield2
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,25 +46,26 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Bundle matching add-on and Burst files
+        if: matrix.target != 'client'
         run: |
           mkdir -p "$(go env GOCACHE)" "$(go env GOPATH)"
           echo "GOPATH=$(go env GOPATH)" >> "$GITHUB_ENV"
           BUNDLE_SOURCE=github ADDON_REF=v0.1.121 BURST_REF=v0.0.104 ./scripts/bundle.sh
-      - name: Run native tests
-        if: matrix.target == 'linux-x64'
-        run: make test
-      - name: Cross-compile ARM64 daemon and Kodi shared library
-        if: matrix.target == 'android-arm64'
+      - name: Build and verify both native formats or the client placeholder
         run: |
-          make android-arm64 android-arm64-shared GIT_VERSION=v0.1.121-shield1
-          for file in build/android_arm64/elementum{,.so}; do
-            readelf -h "$file" | grep -F AArch64
-            test "$(tail -c 41 "$file" | tr -d '\n')" = "$(head -c -41 "$file" | sha1sum | cut -d' ' -f1)"
-          done
+          make "$TARGET" GIT_VERSION="$GIT_VERSION"
+          make "$TARGET-shared" GIT_VERSION="$GIT_VERSION"
+          dir=build/${TARGET//-/_}
+          if [[ $TARGET == client ]]; then test -f "$dir/.keep"; exit 0; fi
+          python3 scripts/check-build.py "$TARGET" "$GIT_VERSION"
+      - name: Exercise upstream ZIP packaging
+        run: |
+          make zip PLATFORM="$TARGET" GIT_VERSION="$GIT_VERSION"
+          unzip -tq build/*.zip
       - uses: actions/upload-artifact@v6
-        if: matrix.target == 'android-arm64'
+        if: startsWith(matrix.target, 'android-')
         with:
-          name: android-arm64
-          path: build/android_arm64/
+          name: ${{ matrix.target }}
+          path: build/android_*/
           if-no-files-found: error
           retention-days: 7
