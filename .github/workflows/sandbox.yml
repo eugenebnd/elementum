@@ -25,7 +25,7 @@ jobs:
           mkdir -p "$out" "$(go env GOCACHE)"
           for kind in candidate stock; do
             if [[ $kind == stock ]]; then
-              git restore --source=0c1480b020140655507a61be750caff81bb49108 --worktree -- bittorrent
+              git restore --source=0c1480b020140655507a61be750caff81bb49108 --worktree -- bittorrent/service.go
             fi
             cp scripts/android-probe/probe.go.txt bittorrent/app_listener_test.go
             docker run --rm -u "$(id -u):$(id -g)" -e GOWORK=off -e GOPATH=/go -e GOCACHE=/go-cache \
@@ -65,7 +65,7 @@ jobs:
           name: probes
           path: scripts/android-probe/lib
           github-token: ${{ github.token }}
-          run-id: ${{ needs.binaries.result == 'skipped' && '51446873328' || github.run_id }}
+          run-id: ${{ needs.binaries.result == 'skipped' && '51455652395' || github.run_id }}
       - name: Run as an ordinary Android app, not adb shell
         env:
           API: ${{ matrix.api }}

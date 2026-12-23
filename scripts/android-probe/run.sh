@@ -39,6 +39,13 @@ for i in {1..70}; do
 done
 adb shell getprop sys.boot_completed | grep -q 1
 adb install -r test.apk
+# Boot completion can precede the guest's default network.
+for i in {1..45}; do
+  if adb shell ip -4 route get 192.0.2.1 2>/dev/null | grep -q 'src '; then break; fi
+  sleep 2
+done
+adb shell ip -4 route get 192.0.2.1 | grep 'src '
+sleep 4
 adb shell am start -W -n org.elementum.probe/.Probe
 for i in {1..40}; do
   adb logcat -d -s ElementumTest:I AndroidRuntime:E > result.log
@@ -47,5 +54,6 @@ for i in {1..40}; do
 done
 cat result.log
 grep -q 'candidate: .*LISTENER_OK pass=2' result.log
-grep -q 'RESULT stock=[0-9]* candidate=0' result.log
+grep -q 'RESULT stock=1 candidate=0' result.log
+
 if [[ $API == 30 ]]; then grep -Eq 'stock: .*(SESSION_PAUSED|NO_LISTENER)' result.log; fi
