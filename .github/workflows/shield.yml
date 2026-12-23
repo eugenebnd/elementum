@@ -1,0 +1,45 @@
+name: Android session regression
+on:
+  push:
+    branches: [ci/android-session-startup]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64, android-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Bundle matching add-on and Burst files
+        run: |
+          mkdir -p "$(go env GOCACHE)" "$(go env GOPATH)"
+          echo "GOPATH=$(go env GOPATH)" >> "$GITHUB_ENV"
+          BUNDLE_SOURCE=github ADDON_REF=v0.1.121 BURST_REF=v0.0.104 ./scripts/bundle.sh
+      - name: Run native tests
+        if: matrix.target == 'linux-x64'
+        run: make test
+      - name: Cross-compile ARM64 daemon and Kodi shared library
+        if: matrix.target == 'android-arm64'
+        run: |
+          make android-arm64 android-arm64-shared GIT_VERSION=v0.1.121-shield1
+          for file in build/android_arm64/elementum{,.so}; do
+            readelf -h "$file" | grep -F AArch64
+            test "$(tail -c 41 "$file" | tr -d '\n')" = "$(head -c -41 "$file" | sha1sum | cut -d' ' -f1)"
+          done
+      - uses: actions/upload-artifact@v6
+        if: matrix.target == 'android-arm64'
+        with:
+          name: android-arm64
+          path: build/android_arm64/
+          if-no-files-found: error
+          retention-days: 7
