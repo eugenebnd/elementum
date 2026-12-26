@@ -629,6 +629,13 @@ func (s *Service) configure() {
 	}
 
 	s.applyCustomSettings()
+	if s.IsMemoryStorage() {
+		s.withSession(func(h lt.SessionHandle) {
+			pack := h.GetSettings()
+			defer lt.DeleteSettingsPack(pack)
+			log.Infof("RAM diagnostic ramio1: effective aio_threads=%d", pack.GetInt("aio_threads"))
+		})
+	}
 }
 
 // setSessionSettings replaces settings pack and creates the session on first call.
@@ -649,6 +656,11 @@ func (s *Service) setSessionSettings(settings lt.SettingsPack) bool {
 		defer lt.DeleteSettingsPack(old)
 	}
 	disableDeniedNotifier(settings)
+	// Shield diagnostic: RAM storage restores pieces via the native picker.
+	// Run storage jobs inline on the session thread, not on I/O workers.
+	if s.config != nil && s.IsMemoryStorage() {
+		settings.SetInt("aio_threads", 0)
+	}
 	s.PackSettings = settings
 
 	if s.SessionGlobal != nil {
@@ -2111,6 +2123,9 @@ func (s *Service) applyCustomSettings() {
 			log.Errorf("Cannot parse config settings for: %s=%s", k, v)
 		}
 		disableDeniedNotifier(settings)
+		if s.IsMemoryStorage() {
+			settings.SetInt("aio_threads", 0)
+		}
 	})
 }
 
